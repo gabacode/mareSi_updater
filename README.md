@@ -22,7 +22,7 @@ the list of areas and the files for the apps. `maresi.py` writes
 
 ### Run locally
 
-Needs Python 3.10+ and Node.js.
+Needs Python 3.10+ and Node.js 20.11+.
 
 ```
 make install
