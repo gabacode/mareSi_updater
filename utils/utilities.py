@@ -1,6 +1,9 @@
 import json
+import re
 
 from config.province import PROVINCE_REGIONE
+
+EU_CODE = re.compile(r"IT\d{12}")
 
 
 def get_regione(provincia):
@@ -17,6 +20,14 @@ def get_analisi(data, key):
     elif data.get("analisiStorico"):
         value = data["analisiStorico"][0].get(key)
     return str(value) if value is not None else None
+
+
+def get_eu_code(data):
+    for profile in data.get("dettaglioProfiliBean") or []:
+        found = EU_CODE.search(profile.get("downloadUrl") or "")
+        if found:
+            return found.group(0)
+    return None
 
 
 def convert_area(area, coordinates, data):

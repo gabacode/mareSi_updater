@@ -10,11 +10,11 @@ from datetime import datetime, timezone
 from tqdm import tqdm
 
 import area_list
-from config import (DB_FOLDER, JSON_FOLDER, LATEST_DB, LATEST_JSON, MAX_WORKERS, MIN_ANSWERED_SHARE,
-                    RETRY_PAUSE_SECONDS, RETRY_ROUNDS, RETRY_WORKERS)
+from config import (DB_FOLDER, EU_CODES_FILEPATH, JSON_FOLDER, LATEST_DB, LATEST_JSON, MAX_WORKERS,
+                    MIN_ANSWERED_SHARE, RETRY_PAUSE_SECONDS, RETRY_ROUNDS, RETRY_WORKERS)
 import logs
 from portal import Portal, RequestError
-from utils import DatabaseManager, convert_area
+from utils import DatabaseManager, convert_area, get_eu_code
 
 
 class UpdateCancelled(Exception):
@@ -27,33 +27,38 @@ def fetch_area(portal, feature):
     area = data.get("areaBalneazioneBean")
     if area is None:
         raise ValueError("no area in the response")
-    return convert_area(area, feature["geometry"]["coordinates"], data)
+    return convert_area(area, feature["geometry"]["coordinates"], data), get_eu_code(data)
 
 
 def fetch_areas(portal, features, workers):
-    areas, failed, errors = [], [], {}
+    areas, failed, errors, eu_codes = [], [], {}, {}
     with ThreadPoolExecutor(max_workers=workers) as executor:
         futures = {executor.submit(fetch_area, portal, feature): feature for feature in features}
         for future in tqdm(as_completed(futures), total=len(futures), desc="Areas", unit="area", disable=None):
             feature = futures[future]
             try:
-                areas.append(future.result())
+                area, eu_code = future.result()
             except Exception as error:
                 failed.append(feature)
                 errors[area_list.code_of(feature)] = error
-    return areas, failed, errors
+                continue
+            areas.append(area)
+            if eu_code:
+                eu_codes[area["CODICE"]] = eu_code
+    return areas, failed, errors, eu_codes
 
 
 def fetch_with_retries(portal, features):
-    areas, failed, errors = fetch_areas(portal, features, MAX_WORKERS)
+    areas, failed, errors, eu_codes = fetch_areas(portal, features, MAX_WORKERS)
     for attempt in range(1, RETRY_ROUNDS + 1):
         if not failed:
             break
         logging.info(f"Retrying {len(failed)} areas ({attempt}/{RETRY_ROUNDS})")
         time.sleep(RETRY_PAUSE_SECONDS)
-        more, failed, errors = fetch_areas(portal, failed, RETRY_WORKERS)
+        more, failed, errors, more_codes = fetch_areas(portal, failed, RETRY_WORKERS)
         areas.extend(more)
-    return sorted(areas, key=lambda area: area["CODICE"]), errors
+        eu_codes.update(more_codes)
+    return sorted(areas, key=lambda area: area["CODICE"]), errors, eu_codes
 
 
 def describe(errors):
@@ -81,19 +86,37 @@ def save(areas, timestamp):
     shutil.copy(LATEST_DB, f"{DB_FOLDER}/{timestamp}.db")
 
 
+def save_eu_codes(found, listed=None):
+    try:
+        with open(EU_CODES_FILEPATH, "r", encoding="utf-8") as file:
+            known = {int(code): eu_code for code, eu_code in json.load(file).items()}
+    except FileNotFoundError:
+        known = {}
+    codes = {code: eu_code for code, eu_code in known.items() if listed is None or code in listed}
+    codes.update(found)
+    if listed is not None:
+        logging.info(f"EU codes: {len(codes):,} of {len(listed):,} areas")
+    if codes == known:
+        return
+    with open(EU_CODES_FILEPATH, "w", encoding="utf-8") as file:
+        json.dump({str(code): codes[code] for code in sorted(codes)}, file, indent=1)
+
+
 def update(portal, db, features, limit=None):
     """Insert features into the database."""
     if limit:
         features = features[:limit]
     logging.info(f"Fetching {len(features):,} areas")
-    areas, errors = fetch_with_retries(portal, features)
+    areas, errors, eu_codes = fetch_with_retries(portal, features)
     if errors:
         logging.warning(f"{len(errors)} areas failed after {RETRY_ROUNDS} retries: {describe(errors)}")
     if not areas:
         raise UpdateCancelled("Nessun'area disponibile - il Portale Acque potrebbe essere offline. Aggiornamento annullato!")
     if not limit and len(areas) < MIN_ANSWERED_SHARE * len(features):
         raise UpdateCancelled(f"Solo {len(areas)} aree su {len(features)} hanno risposto. Aggiornamento annullato!")
-    removed = set() if limit else db.codes() - {area_list.code_of(feature) for feature in features}
+    listed = {area_list.code_of(feature) for feature in features}
+    save_eu_codes(eu_codes, None if limit else listed)
+    removed = set() if limit else db.codes() - listed
     if unchanged(areas) and not removed:
         logging.info("Nessuna modifica dall'ultimo aggiornamento: nulla da salvare.")
         return
