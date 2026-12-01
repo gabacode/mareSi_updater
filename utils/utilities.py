@@ -30,6 +30,22 @@ def get_eu_code(data):
     return None
 
 
+def iso_date(day_month_year):
+    day, month, year = day_month_year.split("/")
+    return f"{year}-{month}-{day}"
+
+
+def get_analyses(code, data):
+    rows = {}
+    for item in (data.get("analisiStorico") or []) + (data.get("analisi") or []):
+        if item.get("dataAnalisi"):
+            rows[iso_date(item["dataAnalisi"])] = (
+                code, iso_date(item["dataAnalisi"]), item.get("valoreEnterococchi"),
+                item.get("valoreEscherichiaColi"), item.get("flagOltreLimiti"),
+            )
+    return list(rows.values())
+
+
 def convert_area(area, coordinates, data):
     """Converts area"""
     dettaglioProfiliBean = data.get("dettaglioProfiliBean", [{}])

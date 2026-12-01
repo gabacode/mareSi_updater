@@ -1,6 +1,7 @@
 import argparse
 import json
 import logging
+import os
 import shutil
 import sys
 import time
@@ -10,11 +11,12 @@ from datetime import datetime, timezone
 from tqdm import tqdm
 
 import area_list
-from config import (DB_FOLDER, EU_CODES_FILEPATH, JSON_FOLDER, LATEST_DB, LATEST_JSON, MAX_WORKERS,
+import history
+from config import (DB_FOLDER, JSON_FOLDER, LATEST_DB, LATEST_JSON, MARESI_DB, MARESI_FAILED_FLAG, MAX_WORKERS,
                     MIN_ANSWERED_SHARE, RETRY_PAUSE_SECONDS, RETRY_ROUNDS, RETRY_WORKERS)
 import logs
 from portal import Portal, RequestError
-from utils import DatabaseManager, convert_area, get_eu_code
+from utils import DatabaseManager, MaresiDatabase, convert_area, get_analyses, get_eu_code
 
 
 class UpdateCancelled(Exception):
@@ -27,38 +29,40 @@ def fetch_area(portal, feature):
     area = data.get("areaBalneazioneBean")
     if area is None:
         raise ValueError("no area in the response")
-    return convert_area(area, feature["geometry"]["coordinates"], data), get_eu_code(data)
+    return convert_area(area, feature["geometry"]["coordinates"], data), get_eu_code(data), get_analyses(code, data)
 
 
 def fetch_areas(portal, features, workers):
-    areas, failed, errors, eu_codes = [], [], {}, {}
+    areas, failed, errors, eu_codes, analyses = [], [], {}, {}, []
     with ThreadPoolExecutor(max_workers=workers) as executor:
         futures = {executor.submit(fetch_area, portal, feature): feature for feature in features}
         for future in tqdm(as_completed(futures), total=len(futures), desc="Areas", unit="area", disable=None):
             feature = futures[future]
             try:
-                area, eu_code = future.result()
+                area, eu_code, area_analyses = future.result()
             except Exception as error:
                 failed.append(feature)
                 errors[area_list.code_of(feature)] = error
                 continue
             areas.append(area)
+            analyses.extend(area_analyses)
             if eu_code:
                 eu_codes[area["CODICE"]] = eu_code
-    return areas, failed, errors, eu_codes
+    return areas, failed, errors, eu_codes, analyses
 
 
 def fetch_with_retries(portal, features):
-    areas, failed, errors, eu_codes = fetch_areas(portal, features, MAX_WORKERS)
+    areas, failed, errors, eu_codes, analyses = fetch_areas(portal, features, MAX_WORKERS)
     for attempt in range(1, RETRY_ROUNDS + 1):
         if not failed:
             break
         logging.info(f"Retrying {len(failed)} areas ({attempt}/{RETRY_ROUNDS})")
         time.sleep(RETRY_PAUSE_SECONDS)
-        more, failed, errors, more_codes = fetch_areas(portal, failed, RETRY_WORKERS)
+        more, failed, errors, more_codes, more_analyses = fetch_areas(portal, failed, RETRY_WORKERS)
         areas.extend(more)
         eu_codes.update(more_codes)
-    return sorted(areas, key=lambda area: area["CODICE"]), errors, eu_codes
+        analyses.extend(more_analyses)
+    return sorted(areas, key=lambda area: area["CODICE"]), errors, eu_codes, analyses
 
 
 def describe(errors):
@@ -86,20 +90,24 @@ def save(areas, timestamp):
     shutil.copy(LATEST_DB, f"{DB_FOLDER}/{timestamp}.db")
 
 
-def save_eu_codes(found, listed=None):
-    try:
-        with open(EU_CODES_FILEPATH, "r", encoding="utf-8") as file:
-            known = {int(code): eu_code for code, eu_code in json.load(file).items()}
-    except FileNotFoundError:
-        known = {}
-    codes = {code: eu_code for code, eu_code in known.items() if listed is None or code in listed}
-    codes.update(found)
-    if listed is not None:
-        logging.info(f"EU codes: {len(codes):,} of {len(listed):,} areas")
-    if codes == known:
+def maresi_failed(message):
+    logging.exception(f"{message}; the files for the apps are saved as usual")
+    open(MARESI_FAILED_FLAG, "w").close()
+
+
+def update_maresi(areas, eu_codes, analyses, removed, timestamp):
+    if not os.path.exists(MARESI_DB):
         return
-    with open(EU_CODES_FILEPATH, "w", encoding="utf-8") as file:
-        json.dump({str(code): codes[code] for code in sorted(codes)}, file, indent=1)
+    try:
+        with MaresiDatabase(MARESI_DB) as maresi:
+            changes = maresi.save(areas, eu_codes, analyses, removed, timestamp)
+    except Exception:
+        maresi_failed("maresi.db not updated")
+        return
+    if changes:
+        logging.info(f"maresi.db: {changes['areas']:,} areas, {changes['analyses']:,} analyses changed, "
+                     f"{changes['removed']} removed")
+    logging.info(f"EU codes: {len(eu_codes):,} of {len(areas):,} areas answered")
 
 
 def update(portal, db, features, limit=None):
@@ -107,7 +115,7 @@ def update(portal, db, features, limit=None):
     if limit:
         features = features[:limit]
     logging.info(f"Fetching {len(features):,} areas")
-    areas, errors, eu_codes = fetch_with_retries(portal, features)
+    areas, errors, eu_codes, analyses = fetch_with_retries(portal, features)
     if errors:
         logging.warning(f"{len(errors)} areas failed after {RETRY_ROUNDS} retries: {describe(errors)}")
     if not areas:
@@ -115,17 +123,17 @@ def update(portal, db, features, limit=None):
     if not limit and len(areas) < MIN_ANSWERED_SHARE * len(features):
         raise UpdateCancelled(f"Solo {len(areas)} aree su {len(features)} hanno risposto. Aggiornamento annullato!")
     listed = {area_list.code_of(feature) for feature in features}
-    save_eu_codes(eu_codes, None if limit else listed)
     removed = set() if limit else db.codes() - listed
+    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
     if unchanged(areas) and not removed:
         logging.info("Nessuna modifica dall'ultimo aggiornamento: nulla da salvare.")
-        return
-    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
-    db.save(areas, removed, timestamp)
-    save(areas, timestamp)
-    logging.info(f"Saved {len(areas):,} areas as {timestamp}" + (f", {len(removed)} removed" if removed else ""))
-    if removed:
-        logging.debug(f"  removed: {sorted(removed)}")
+    else:
+        db.save(areas, removed, timestamp)
+        save(areas, timestamp)
+        logging.info(f"Saved {len(areas):,} areas as {timestamp}" + (f", {len(removed)} removed" if removed else ""))
+        if removed:
+            logging.debug(f"  removed: {sorted(removed)}")
+    update_maresi(areas, eu_codes, analyses, removed, timestamp)
 
 
 def main():
@@ -136,6 +144,15 @@ def main():
     args = parser.parse_args()
     logs.setup(args.verbose)
 
+    if os.path.exists(MARESI_FAILED_FLAG):
+        os.remove(MARESI_FAILED_FLAG)
+    if not os.path.exists(MARESI_DB):
+        try:
+            history.build()
+        except Exception:
+            maresi_failed("maresi.db not built")
+            if os.path.exists(MARESI_DB):
+                os.remove(MARESI_DB)
     portal = Portal()
     db = DatabaseManager(LATEST_DB)
     try:

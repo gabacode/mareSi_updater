@@ -53,3 +53,10 @@ jobs:
           timestamp=$(date --iso-8601=seconds)
           git commit -m "update: ${timestamp}" || exit 0
           git push
+
+      - name: Check maresi.db
+        run: |
+          if [ -f .maresi-db-failed ]; then
+            echo "maresi.db was not updated: see the Update Areas step. The files for the apps were published."
+            exit 1
+          fi

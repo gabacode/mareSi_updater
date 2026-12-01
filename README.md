@@ -7,8 +7,8 @@ every day and publishes them in `data/`:
 - `data/db/<date>.db` and `data/json/<date>.json`: a snapshot for each day the data changed
 - `data/updates.json`: the changes between snapshots
 - `data/minified.json`: the list of areas with their simplified shapes
-- `data/eu_codes.json`: the EU bathing water code of each area (`CODICE` to code),
-  read from the name of the area's profile at the Ministry
+- `data/maresi.db`: every area with its EU bathing water code (`codiceEU`) and the
+  time it last changed (`aggiornamento`), and every analysis by date (`analyses`)
 
 ### Run locally
 
