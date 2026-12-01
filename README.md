@@ -1,18 +1,31 @@
 # mareSi updater
 
+Downloads the bathing areas from the Ministero della Salute's Portale Acque
+every day and publishes them in `data/`:
+
+- `data/latest.db` and `data/json/latest.json`: every area with its latest analysis
+- `data/db/<date>.db` and `data/json/<date>.json`: a snapshot for each day the data changed
+- `data/updates.json`: the changes between snapshots
+- `data/minified.json`: the list of areas with their simplified shapes
+
+### Run locally
+
+Needs Python 3.10+ and Node.js.
+
+```
+make install
+make update
+make diff
+```
+
+`python3 update.py --limit 20` fetches only the first 20 areas (nothing is
+removed in that case), `python3 update.py --minify` only refreshes the list
+of areas, and `--verbose` also lists the codes of the areas added, removed or
+redrawn.
+
 ### Run with Docker
 
 ```
-docker run --rm \
- -v "$PWD":/app \
- -e OPENSSL_CONF=config/openssl.cnf \
- -w /app \
- area-updater python3 update.py
-```
-
-```
-docker run --rm \
- -v "$PWD":/app \
- -w /app \
- area-updater python3 diff.py
+make image
+make auto
 ```

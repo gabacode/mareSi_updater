@@ -1,44 +1,39 @@
-import os
 import json
+import logging
+import os
 import subprocess
+
+import logs
+from config import DB_FOLDER, UPDATES_FILEPATH
 
 
 def main():
     """Calculates diffs between two databases and saves them to a file."""
-    files = []
-    for file in os.listdir("./data/db"):
-        if file.endswith(".db") and not file.startswith("latest"):
-            files.append(file)
-    sort = sorted(files, reverse=True)
-    dbs = sort[:2]
-    print(dbs)
-    differences = subprocess.Popen(
-        [f"sqldiff ./data/db/{dbs[1]} ./data/db/{dbs[0]}"],
-        shell=True,
-        stdout=subprocess.PIPE,
-        universal_newlines=True,
-    ).stdout
-    diff_list = differences.read().splitlines()
+    snapshots = sorted(name for name in os.listdir(DB_FOLDER) if name.endswith(".db") and not name.startswith("latest"))
+    if len(snapshots) < 2:
+        logging.info("Fewer than two snapshots: nothing to compare")
+        return
+    previous, last = snapshots[-2:]
+    result = subprocess.run(["sqldiff", os.path.join(DB_FOLDER, previous), os.path.join(DB_FOLDER, last)],
+                            capture_output=True, text=True, check=True)
+    diff = result.stdout.splitlines()
+    last_db = last.rpartition(".db")[0]
 
-    last_db = dbs[0].rpartition(".db")[0]
-    print("Last DB:", last_db)
-
-    with open("./data/updates.json", "r", encoding="utf-8") as file:
+    with open(UPDATES_FILEPATH, "r", encoding="utf-8") as file:
         data = json.load(file)
 
-    last_update = data[-1]["date"]
-    needs_update = last_db > last_update
-
-    print("Last update:", last_update)
-    print("New update:", needs_update)
-
-    if needs_update:
-        if len(diff_list) > 1:
-            print("UPDATE")
-            data.append({"date": last_db, "diff": diff_list})
-            with open("./data/updates.json", "w", encoding="utf-8") as file:
-                json.dump(data, file)
+    if last_db <= data[-1]["date"]:
+        logging.info(f"{last_db} is already in the updates")
+        return
+    if len(diff) <= 1:
+        logging.info(f"{last_db}: no change in the areas")
+        return
+    data.append({"date": last_db, "diff": diff})
+    with open(UPDATES_FILEPATH, "w", encoding="utf-8") as file:
+        json.dump(data, file)
+    logging.info(f"{last_db}: {len(diff)} changes added to the updates")
 
 
 if __name__ == "__main__":
+    logs.setup()
     main()

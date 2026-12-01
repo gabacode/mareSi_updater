@@ -1,4 +1,6 @@
+import logging
 import sqlite3
+
 
 class DatabaseManager:
     def __init__(self, db_path):
@@ -6,10 +8,6 @@ class DatabaseManager:
         self.connection = sqlite3.connect(db_path)
         self.cursor = self.connection.cursor()
         self.create_tables()
-
-    def begin_transaction(self):
-        """Begin a new transaction."""
-        self.cursor.execute('BEGIN;')
 
     def create_tables(self):
         """Create tables if they don't exist."""
@@ -62,8 +60,15 @@ class DatabaseManager:
                 """,
                 area_data
             )
-        except sqlite3.IntegrityError as e:
-            print(f"Database insert error: {e}")
+        except sqlite3.IntegrityError as error:
+            logging.warning(f"Area {area_data.get('CODICE')} not saved: {error}")
+
+    def codes(self):
+        return {row[0] for row in self.cursor.execute("SELECT CODICE FROM areas")}
+
+    def places(self):
+        return {code: ((comune, provincia), regione) for code, comune, provincia, regione in
+                self.cursor.execute("SELECT CODICE, comune, siglaProvincia, regione FROM areas")}
 
     def update_version(self, timestamp):
         """Update the version table with the current timestamp."""
@@ -71,9 +76,12 @@ class DatabaseManager:
             "INSERT OR REPLACE INTO version (ROWID, lastUpdate) VALUES (1, ?)", [timestamp]
         )
 
-    def commit(self):
-        """Commit the current transaction."""
-        self.connection.commit()
+    def save(self, areas, removed, timestamp):
+        with self.connection:
+            self.cursor.executemany("DELETE FROM areas WHERE CODICE = ?", [(code,) for code in removed])
+            for area in areas:
+                self.insert_area(area)
+            self.update_version(timestamp)
 
     def close(self):
         """Close the database connection."""
