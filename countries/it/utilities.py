@@ -1,7 +1,7 @@
 import json
 import re
 
-from config.province import PROVINCE_REGIONE
+from .province import PROVINCE_REGIONE
 
 EU_CODE = re.compile(r"IT\d{12}")
 
@@ -9,7 +9,7 @@ EU_CODE = re.compile(r"IT\d{12}")
 def get_regione(provincia):
     """Get region code from provincia"""
     if provincia not in PROVINCE_REGIONE:
-        raise ValueError(f"Unknown province {provincia}: add it to config/province.py")
+        raise ValueError(f"Unknown province {provincia}: add it to countries/it/province.py")
     return PROVINCE_REGIONE[provincia]
 
 

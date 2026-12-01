@@ -2,9 +2,11 @@ import logging
 import os
 import sqlite3
 
-from config import DB_FOLDER, LATEST_DB, MARESI_DB
-from utils import MaresiDatabase, iso_date
-from utils.maresi import ANALYSIS_COLUMNS, AREA_COLUMNS
+from config import MARESI_DB
+from maresi import ANALYSIS_COLUMNS, AREA_COLUMNS, MaresiDatabase
+
+from .config import DB_FOLDER, LATEST_DB
+from .utilities import iso_date
 
 
 def snapshot_analyses():

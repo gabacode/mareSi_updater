@@ -13,6 +13,13 @@ every day and publishes them in `data/`:
 - `data/maresi.db`: every area with its EU bathing water code (`codiceEU`) and the
   time it last changed (`aggiornamento`), and every analysis by date (`analyses`)
 
+### Code
+
+`update.py` and `diff.py` are the entry points. Each country has its own
+folder in `countries/`: Italy is `countries/it`, with the Portale Acque client,
+the list of areas and the files for the apps. `maresi.py` writes
+`data/maresi.db`.
+
 ### Run locally
 
 Needs Python 3.10+ and Node.js.

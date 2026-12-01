@@ -1,0 +1,2 @@
+class UpdateCancelled(Exception):
+    pass

@@ -9,9 +9,9 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from config import (LAYERS, MAX_REMOVED_SHARE, MINIFIED_FILEPATH, RETRY_PAUSE_SECONDS, RETRY_ROUNDS, RETRY_WORKERS,
+from .config import (LAYERS, MAX_REMOVED_SHARE, MINIFIED_FILEPATH, RETRY_PAUSE_SECONDS, RETRY_ROUNDS, RETRY_WORKERS,
                     SIMPLIFY_INTERVAL_METRES)
-from utils import get_regione
+from .utilities import get_regione
 
 REGIONS_WITH_LAYER = {region for _, region in LAYERS.values()}
 

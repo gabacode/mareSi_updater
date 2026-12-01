@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import httpx
 
-from config import AB_LAYER, CERT_PATH, HEADERS, LAYERS, PORTALE_URL
+from .config import AB_LAYER, CERT_PATH, HEADERS, LAYERS, PORTALE_URL
 
 
 class RequestError(Exception):
