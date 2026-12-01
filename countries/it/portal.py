@@ -1,5 +1,6 @@
 import logging
 import os
+import ssl
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import httpx
@@ -20,7 +21,9 @@ class Portal:
     def __init__(self):
         if not os.path.exists(CERT_PATH):
             raise FileNotFoundError(f"Certificate not found at {CERT_PATH}. Please provide a valid certificate.")
-        self.client = httpx.Client(verify=CERT_PATH, headers=HEADERS, timeout=60.0)
+        context = httpx.create_ssl_context(verify=CERT_PATH)
+        context.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0x4)
+        self.client = httpx.Client(verify=context, headers=HEADERS, timeout=60.0)
 
     @staticmethod
     def area_url(code):

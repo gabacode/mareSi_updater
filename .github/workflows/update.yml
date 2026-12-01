@@ -38,7 +38,7 @@ jobs:
       - name: Update Areas
         id: update_areas
         run: |
-          OPENSSL_CONF=config/openssl.cnf python3 ./update.py
+          python3 ./update.py
 
       - name: Calculate Diffs
         id: calculate_diffs

@@ -22,7 +22,7 @@ install:
 .PHONY: update
 update: venv_check
 	@echo "Running update.py..."
-	@OPENSSL_CONF=config/openssl.cnf venv/bin/python3 ./update.py
+	@venv/bin/python3 ./update.py
 
 .PHONY: diff
 diff: venv_check
@@ -36,5 +36,5 @@ image:
 .PHONY: auto
 auto: image
 	@echo "Running updater with Docker..."
-	docker run --rm -v "$$PWD":/app -e OPENSSL_CONF=config/openssl.cnf -w /app area-updater python3 update.py
+	docker run --rm -v "$$PWD":/app -w /app area-updater python3 update.py
 	docker run --rm -v "$$PWD":/app -w /app area-updater python3 diff.py
