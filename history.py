@@ -9,7 +9,8 @@ from utils.maresi import ANALYSIS_COLUMNS, AREA_COLUMNS
 
 def snapshot_analyses():
     analyses = {}
-    names = sorted(name for name in os.listdir(DB_FOLDER) if name.endswith(".db") and not name.startswith("latest"))
+    names = sorted(name for name in os.listdir(DB_FOLDER)
+                   if name.endswith(".db") and not name.startswith("latest")) if os.path.isdir(DB_FOLDER) else []
     for name in names:
         snapshot = sqlite3.connect(f"file:{os.path.join(DB_FOLDER, name)}?mode=ro", uri=True)
         query = "SELECT CODICE, ultimaAnalisi, valoreEi, valoreEc, flagOltreLimiti FROM areas WHERE ultimaAnalisi IS NOT NULL"
@@ -25,6 +26,8 @@ def snapshot_analyses():
 
 def build():
     names, analyses = snapshot_analyses()
+    if not names:
+        raise RuntimeError(f"No snapshots in {DB_FOLDER} to build the history from: restore data/maresi.db from git")
     latest = sqlite3.connect(f"file:{LATEST_DB}?mode=ro", uri=True)
     columns = AREA_COLUMNS[:-1]
     areas = latest.execute(f"SELECT {', '.join(columns)} FROM areas").fetchall()

@@ -2,7 +2,6 @@ import argparse
 import json
 import logging
 import os
-import shutil
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -12,8 +11,8 @@ from tqdm import tqdm
 
 import area_list
 import history
-from config import (DB_FOLDER, JSON_FOLDER, LATEST_DB, LATEST_JSON, MARESI_DB, MARESI_FAILED_FLAG, MAX_WORKERS,
-                    MIN_ANSWERED_SHARE, RETRY_PAUSE_SECONDS, RETRY_ROUNDS, RETRY_WORKERS)
+from config import (LATEST_DB, LATEST_JSON, MARESI_DB, MARESI_FAILED_FLAG, MAX_WORKERS, MIN_ANSWERED_SHARE,
+                    RETRY_PAUSE_SECONDS, RETRY_ROUNDS, RETRY_WORKERS)
 import logs
 from portal import Portal, RequestError
 from utils import DatabaseManager, MaresiDatabase, convert_area, get_analyses, get_eu_code
@@ -81,13 +80,10 @@ def unchanged(areas):
     return {area["CODICE"]: area for area in previous} == {area["CODICE"]: area for area in current}
 
 
-def save(areas, timestamp):
+def save(areas):
     """Save areas and new database."""
-    with open(f"{JSON_FOLDER}/{timestamp}.json", "w", encoding="utf-8") as file:
-        json.dump(areas, file)
     with open(LATEST_JSON, "w", encoding="utf-8") as file:
         json.dump(areas, file)
-    shutil.copy(LATEST_DB, f"{DB_FOLDER}/{timestamp}.db")
 
 
 def maresi_failed(message):
@@ -129,7 +125,7 @@ def update(portal, db, features, limit=None):
         logging.info("Nessuna modifica dall'ultimo aggiornamento: nulla da salvare.")
     else:
         db.save(areas, removed, timestamp)
-        save(areas, timestamp)
+        save(areas)
         logging.info(f"Saved {len(areas):,} areas as {timestamp}" + (f", {len(removed)} removed" if removed else ""))
         if removed:
             logging.debug(f"  removed: {sorted(removed)}")

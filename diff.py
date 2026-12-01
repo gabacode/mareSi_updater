@@ -1,23 +1,37 @@
 import json
 import logging
 import os
+import sqlite3
 import subprocess
+import tempfile
 
 import logs
-from config import DB_FOLDER, UPDATES_FILEPATH
+from config import LATEST_DB, UPDATES_FILEPATH
+
+
+def version_of(path):
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        return db.execute("SELECT lastUpdate FROM version").fetchone()[0]
+    finally:
+        db.close()
 
 
 def main():
     """Calculates diffs between two databases and saves them to a file."""
-    snapshots = sorted(name for name in os.listdir(DB_FOLDER) if name.endswith(".db") and not name.startswith("latest"))
-    if len(snapshots) < 2:
-        logging.info("Fewer than two snapshots: nothing to compare")
+    committed = subprocess.run(["git", "show", f"HEAD:{os.path.relpath(LATEST_DB)}"], capture_output=True)
+    if committed.returncode != 0:
+        logging.warning(f"No committed {LATEST_DB} to compare with: nothing to add to the updates")
         return
-    previous, last = snapshots[-2:]
-    result = subprocess.run(["sqldiff", os.path.join(DB_FOLDER, previous), os.path.join(DB_FOLDER, last)],
-                            capture_output=True, text=True, check=True)
+    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as file:
+        file.write(committed.stdout)
+        previous = file.name
+    try:
+        result = subprocess.run(["sqldiff", previous, LATEST_DB], capture_output=True, text=True, check=True)
+    finally:
+        os.remove(previous)
     diff = result.stdout.splitlines()
-    last_db = last.rpartition(".db")[0]
+    last_db = version_of(LATEST_DB)
 
     with open(UPDATES_FILEPATH, "r", encoding="utf-8") as file:
         data = json.load(file)

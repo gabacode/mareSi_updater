@@ -4,8 +4,9 @@ Downloads the bathing areas from the Ministero della Salute's Portale Acque
 every day and publishes them in `data/`:
 
 - `data/latest.db` and `data/json/latest.json`: every area with its latest analysis
-- `data/db/<date>.db` and `data/json/<date>.json`: a snapshot for each day the data changed
-- `data/updates.json`: the changes between snapshots
+- `data/updates.json`: the changes between one update and the next, for the apps of 2022
+- `data/db/<date>.db` and `data/json/<date>.json`: the daily snapshots from 2022 to
+  1 December 2026; the history now lives in `data/maresi.db`
 - `data/minified.json`: the list of areas with their simplified shapes
 - `data/maresi.db`: every area with its EU bathing water code (`codiceEU`) and the
   time it last changed (`aggiornamento`), and every analysis by date (`analyses`)
